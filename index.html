@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ragdoll Range</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;font-family:Impact,"Arial Narrow",sans-serif;user-select:none}
+canvas{display:block;width:100%;height:100%;cursor:crosshair}
+#top{position:absolute;top:20px;left:20px;color:#f6c94e;text-shadow:3px 3px 0 #111;font-size:28px;letter-spacing:2px;pointer-events:none}
+#top small{display:block;color:#aaa;font-family:Arial,sans-serif;font-size:11px;letter-spacing:1.5px;margin-top:4px}
+#weapons{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:8px;background:rgba(18,18,18,.88);padding:8px;border:3px solid #353535;border-radius:8px}
+.weapon{width:76px;height:58px;border:2px solid #555;background:#252525;color:#ddd;border-radius:5px;font:700 11px Arial;cursor:pointer;position:relative;transition:.12s}
+.weapon.active{border-color:#f6c94e;background:#46402b;transform:translateY(-4px);box-shadow:0 4px 0 #111}
+.weapon b{display:block;font-size:19px;color:#fff}.weapon span{font-size:9px;color:#888}
+#hint{position:absolute;right:18px;bottom:20px;color:#777;font:11px Arial;text-align:right}
+#kills{position:absolute;right:24px;top:18px;text-align:right;color:#fff;font-family:Arial,sans-serif}.killnum{font:42px Impact;color:#f6c94e}.killlabel{font-size:10px;letter-spacing:2px;color:#888}
+@media(max-width:700px){#top{top:12px;left:12px;font-size:20px}#kills{top:10px;right:12px}.killnum{font-size:30px}#weapons{bottom:8px;gap:3px;padding:5px}.weapon{width:58px;height:48px;font-size:9px}.weapon b{font-size:15px}#hint{display:none}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top">RAGDOLL RANGE<small>SANDBOX  /  LIVE TEST CHAMBER</small></div>
+<div id="kills"><div class="killnum" id="killnum">0</div><div class="killlabel">TARGETS DOWN</div></div>
+<div id="weapons">
+<button class="weapon active" data-w="pistol"><b>PISTOL</b><span>1 · RAPID</span></button>
+<button class="weapon" data-w="shotgun"><b>SHOTGUN</b><span>2 · SPREAD</span></button>
+<button class="weapon" data-w="rifle"><b>RIFLE</b><span>3 · HEAVY</span></button>
+<button class="weapon" data-w="rocket"><b>ROCKET</b><span>4 · BLAST</span></button>
+</div>
+<div id="hint">CLICK / TAP TO FIRE<br>R · RESET TARGETS</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.20.0/matter.min.js"></script>
+<script>
+(()=>{const c=document.getElementById('c'),ctx=c.getContext('2d');let W,H,dpr;
+const Engine=Matter.Engine,World=Matter.World,Bodies=Matter.Bodies,Body=Matter.Body,Composite=Matter.Composite,Constraint=Matter.Constraint;
+const engine=Engine.create();engine.gravity.y=.95;engine.positionIterations=8;engine.velocityIterations=6;
+let ground,walls,ragdolls=[],particles=[],trails=[],weapon='pistol',kills=0,mouse={x:0,y:0},recoil=0,shake=0,flash=null;
+const colors=['#d86649','#58a5a7','#dfb75a','#7d9e6b','#bd6c85'];
+function resize(){const oldW=W||innerWidth,oldH=H||innerHeight;dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;c.style.width=W+'px';c.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);if(walls)World.remove(engine.world,[ground,...walls]);setupBounds();}
+function setupBounds(){ground=Bodies.rectangle(W/2,H-28,W,56,{isStatic:true,friction:.8,label:'ground'});walls=[Bodies.rectangle(-40,H/2,80,H,{isStatic:true}),Bodies.rectangle(W+40,H/2,80,H,{isStatic:true}),Bodies.rectangle(W/2,-40,W,80,{isStatic:true})];World.add(engine.world,[ground,...walls]);}
+function ragdoll(x,y,idx=0){const scale=Math.min(1,Math.max(.75,W/1000));const opts={friction:.7,restitution:.12,frictionAir:.012,density:.0014,collisionFilter:{category:1,mask:1}};
+const head=Bodies.circle(x,y-58*scale,18*scale,{...opts,label:'head'}),torso=Bodies.rectangle(x,y-20*scale,32*scale,62*scale,{...opts,chamfer:{radius:5},label:'torso'});
+const parts=[head,torso];
+const joints=[];function limb(px,py,w,h,a=0){const b=Bodies.rectangle(px,py,w*scale,h*scale,{...opts,chamfer:{radius:h*.25*scale},label:'limb'});parts.push(b);return b}
+const lul=limb(x-34*scale,y-22*scale,14*scale,43*scale),lur=limb(x+34*scale,y-22*scale,14*scale,43*scale),lul2=limb(x-36*scale,y+15*scale,14*scale,38*scale),lur2=limb(x+36*scale,y+15*scale,14*scale,38*scale);
+const lll=limb(x-10*scale,y+45*scale,17*scale,60*scale),llr=limb(x+10*scale,y+45*scale,17*scale,60*scale),lll2=limb(x-10*scale,y+91*scale,16*scale,55*scale),llr2=limb(x+10*scale,y+91*scale,16*scale,55*scale);
+function join(a,b,pa,pb,stiff=.55){const c=Constraint.create({bodyA:a,pointA:pa,bodyB:b,pointB:pb,length:2,stiffness:stiff,damping:.08});joints.push(c)}
+join(head,torso,{x:0,y:14*scale},{x:0,y:-30*scale,.x:0},.85);join(torso,lul,{x:-17*scale,y:-23*scale},{x:0,y:-18*scale,.x:0},.65);join(lul,lul2,{x:0,y:18*scale},{x:0,y:-16*scale},.65);join(torso,lur,{x:17*scale,y:-23*scale},{x:0,y:-18*scale},.65);join(lur,lur2,{x:0,y:18*scale},{x:0,y:-16*scale},.65);join(torso,lll,{x:-8*scale,y:28*scale},{x:0,y:-27*scale},.7);join(lll,lll2,{x:0,y:25*scale},{x:0,y:-24*scale},.7);join(torso,llr,{x:8*scale,y:28*scale},{x:0,y:-27*scale},.7);join(llr,llr2,{x:0,y:25*scale},{x:0,y:-24*scale},.7);
+World.add(engine.world,[...parts,...joints]);const r={parts,joints,head,torso,color:colors[idx%colors.length],dead:false,health:100};ragdolls.push(r);return r}
+function reset(){ragdolls.forEach(r=>World.remove(engine.world,[...r.parts,...r.joints]));ragdolls=[];particles=[];trails=[];kills=0;document.getElementById('killnum').textContent=0;const n=W<700?3:5;for(let i=0;i<n;i++)ragdoll(W*(.18+i*.16),H*.42,i)}
+function spark(x,y,n=8,col='#f6c94e',force=4){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=Math.random()*force;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,life:1,size:1+Math.random()*3,col})}}
+function shoot(e){const rect=c.getBoundingClientRect();mouse.x=(e.touches?e.touches[0].clientX:e.clientX)-rect.left;mouse.y=(e.touches?e.touches[0].clientY:e.clientY)-rect.top;
+const sx=W*.5,sy=H*.88,dx=mouse.x-sx,dy=mouse.y-sy,a=Math.atan2(dy,dx);recoil=1;flash={x:sx+Math.cos(a)*70,y:sy+Math.sin(a)*70,t:1};spark(sx+Math.cos(a)*70,sy+Math.sin(a)*70,5,'#fff',2);
+const shots=weapon==='shotgun'?7:weapon==='rifle'?1:weapon==='rocket'?1:1;for(let i=0;i<shots;i++){let spread=(weapon==='shotgun'?(i-(shots-1)/2)*.035:weapon==='rifle'?0:0)+(Math.random()-.5*.1);let aa=a+spread;const power=weapon==='rocket'?1.25:weapon==='rifle'?1.1:weapon==='shotgun'?0.75:.42;trails.push({x:sx+Math.cos(aa)*70,y:sy+Math.sin(aa)*70,vx:Math.cos(aa)*(weapon==='rocket'?13:25),vy:Math.sin(aa)*(weapon==='rocket'?13:25),life:1,rocket:weapon==='rocket'});
+}
+if(e.cancelable)e.preventDefault();}
+window.addEventListener('pointerdown',e=>{if(e.target.closest('#weapons'))return;shoot(e)}, {passive:false});
+window.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+window.addEventListener('keydown',e=>{if(e.key==='r'||e.key==='R')reset();const m={1:'pistol',2:'shotgun',3:'rifle',4:'rocket'};if(m[e.key])setWeapon(m[e.key])});
+document.querySelectorAll('.weapon').forEach(b=>b.addEventListener('click',()=>setWeapon(b.dataset.w)));function setWeapon(w){weapon=w;document.querySelectorAll('.weapon').forEach(b=>b.classList.toggle('active',b.dataset.w===w));}
+function impact(bullet,x,y){let hit=false;if(bullet.rocket){shake=14;for(let i=0;i<44;i++){const a=Math.random()*Math.PI*2,s=2+Math.random()*9;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,life:1,size:3+Math.random()*7,col:i%3?'#f1a33a':'#5d3a20'})}ragdolls.forEach(r=>r.parts.forEach(p=>{const d=Math.hypot(p.position.x-x,p.position.y-y);if(d<170){const a=Math.atan2(p.position.y-y,p.position.x-x),f=(1-d/170)*.035;Body.applyForce(p,p.position,{x:Math.cos(a)*f,y:Math.sin(a)*f-.015});r.health-=35*(1-d/170)}}));}else{ragdolls.forEach(r=>r.parts.forEach(p=>{const d=Math.hypot(p.position.x-x,p.position.y-y);if(d<18){hit=true;const a=Math.atan2(p.position.y-y,p.position.x-x),f=weapon==='rifle'?0.026:weapon==='shotgun'?0.018:.012;Body.applyForce(p,p.position,{x:Math.cos(a)*f,y:Math.sin(a)*f-.004});r.health-=weapon==='rifle'?32:weapon==='shotgun'?12:18;spark(x,y,weapon==='rifle'?9:5,weapon==='rifle'?'#ffb148':'#eee',3)}}));}ragdolls.forEach(r=>{if(!r.dead&&r.health<=0){r.dead=true;kills++;document.getElementById('killnum').textContent=kills;r.parts.forEach(p=>{p.friction=.3;p.restitution=.25;spark(p.position.x,p.position.y,3,'#d9c2a6',2)})}});}
+function update(){Engine.update(engine,1000/60);for(let ti=trails.length-1;ti>=0;ti--){const t=trails[ti];t.life-=.018;t.x+=t.vx;t.y+=t.vy;t.vy+=.06;if(t.rocket){t.vx*=.99;t.vy*=.99}let hitPart=null;for(const r of ragdolls){for(const p of r.parts){if(Math.hypot(p.position.x-t.x,p.position.y-t.y)<(p.label==='head'?22:28)){hitPart=p;break}}if(hitPart)break}if(hitPart){impact(t,t.x,t.y);trails.splice(ti,1);continue}if(t.x<0||t.x>W||t.y>H||t.y<0){if(t.rocket)impact(t,t.x,t.y);trails.splice(ti,1)}}
+function loop(){update();draw();requestAnimationFrame(loop)}
+function draw(){ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.85;
+ctx.fillStyle='#2b2d2d';ctx.fillRect(-30,-30,W+60,H+60);ctx.fillStyle='#242626';for(let y=0;y<H;y+=32)for(let x=0;x<W;x+=32){ctx.fillRect(x+(y/32%2)*16,y,2,2)}
+ctx.fillStyle='#3a3b39';ctx.fillRect(0,H-56,W,56);ctx.fillStyle='#51524e';ctx.fillRect(0,H-56,W,5);ctx.fillStyle='#222';ctx.fillRect(0,H-51,W,2);
+ctx.strokeStyle='rgba(255,255,255,.035)';ctx.lineWidth=1;for(let x=0;x<W;x+=64){ctx.beginPath();ctx.moveTo(x,H-56);ctx.lineTo(x-30,H);ctx.stroke()}for(let y=H-56;y<H;y+=15){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ragdolls.forEach(r=>drawRagdoll(r));trails.forEach(t=>{ctx.strokeStyle=t.rocket?'#ffb229':'#ffe89a';ctx.lineWidth=t.rocket?5:2;ctx.beginPath();ctx.moveTo(t.x-t.vx*3,t.y-t.vy*3);ctx.lineTo(t.x,t.y);ctx.stroke();if(t.rocket){ctx.fillStyle='#ffcf65';ctx.beginPath();ctx.arc(t.x-t.vx*1.5,t.y-t.vy*1.5,5,0,7);ctx.fill()}});
+particles.forEach((p,i)=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.18;p.life-=.025;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.col;ctx.fillRect(p.x,p.y,p.size,p.size)});particles=particles.filter(p=>p.life>0);ctx.globalAlpha=1;
+drawWeapon();ctx.restore();}
+function drawRagdoll(r){r.parts.forEach(p=>{ctx.save();ctx.translate(p.position.x,p.position.y);ctx.rotate(p.angle);if(p.label==='head'){ctx.fillStyle=r.dead?'#b49e84':'#d7b38a';ctx.beginPath();ctx.arc(0,0,p.circleRadius,0,7);ctx.fill();ctx.fillStyle='#252525';ctx.fillRect(p.circleRadius*.25,-3,4,2);ctx.fillStyle='#242424';ctx.beginPath();ctx.arc(-5,-p.circleRadius*.55,p.circleRadius*.7,Math.PI,Math.PI*2);ctx.fill()}else if(p.label==='torso'){ctx.fillStyle=r.dead?r.color:'#bfc4b7';ctx.fillRect(-p.vertices[1].y*.0,0,0,0);ctx.fillStyle=r.color;ctx.fillRect(-16,-31,32,62)}else{ctx.fillStyle=r.color;ctx.fillRect(-p.bounds.max.x+p.bounds.min.x/2,0,0,0);ctx.fillStyle='#c7b58e';ctx.fillRect(-8,-p.bounds.max.y+p.bounds.min.y/2,0,0)}ctx.restore()})
+// redraw body primitives from AABB for reliable shape
+ragdolls.forEach(r=>r.parts.forEach(p=>{ctx.save();ctx.translate(p.position.x,p.position.y);ctx.rotate(p.angle);if(p.label==='head')return;if(p.label==='torso'){ctx.fillStyle=r.dead?'#7d4b3d':r.color;ctx.fillRect(-16,-31,32,62);ctx.strokeStyle='#2c2c2c';ctx.lineWidth=2;ctx.strokeRect(-16,-31,32,62)}else{const w=p.bounds.max.x-p.bounds.min.x,h=p.bounds.max.y-p.bounds.min.y;ctx.fillStyle=r.dead?'#736a5b':'#c3b58e';ctx.fillRect(-w/2,-h/2,w,h);ctx.strokeStyle='#343434';ctx.lineWidth=1.5;ctx.strokeRect(-w/2,-h/2,w,h)}ctx.restore()}));}
+function drawWeapon(){const sx=W*.5,sy=H*.88;if(!mouse.x){mouse.x=W*.7;mouse.y=H*.4}const a=Math.atan2(mouse.y-sy,mouse.x-sx),back=recoil*8;recoil*=.72;ctx.save();ctx.translate(sx-Math.cos(a)*back,sy-Math.sin(a)*back);ctx.rotate(a);ctx.fillStyle='#171717';ctx.fillRect(-18,-11,70,22);ctx.fillStyle='#555';ctx.fillRect(2,-8,58,16);ctx.fillStyle='#111';ctx.fillRect(45,-8,16,16);ctx.fillStyle='#777';ctx.fillRect(-8,-16,32,5);ctx.fillStyle='#292929';ctx.beginPath();ctx.moveTo(-5,8);ctx.lineTo(18,8);ctx.lineTo(10,38);ctx.lineTo(-2,38);ctx.fill();ctx.restore();if(flash){flash.t-=.12;ctx.fillStyle=`rgba(255,220,120,${flash.t})`;ctx.beginPath();ctx.arc(flash.x,flash.y,18*flash.t,0,7);ctx.fill();if(flash.t<=0)flash=null}}
+resize();reset();loop();
+})();
+</script>
+</body>
+</html>
